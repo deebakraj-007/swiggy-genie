@@ -56,21 +56,41 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     let message = `Request failed (${res.status})`;
     let code: string | undefined;
     try {
-      const body = await res.json();
-      if (typeof body.detail === "string") {
-        message = body.detail;
-      } else if (body.detail && typeof body.detail === "object") {
-        message = body.detail.message || JSON.stringify(body.detail);
-        code = body.detail.code;
-      } else if (body.message) {
-        message = body.message;
+      const raw = await res.text();
+      if (raw.trim()) {
+        const body = JSON.parse(raw);
+        if (typeof body.detail === "string") {
+          message = body.detail;
+        } else if (body.detail && typeof body.detail === "object") {
+          message = body.detail.message || JSON.stringify(body.detail);
+          code = body.detail.code;
+        } else if (body.message) {
+          message = body.message;
+        }
+      } else if (res.status >= 500) {
+        message = `Backend server unreachable or error (${res.status}). Make sure the FastAPI server is running on port 8000.`;
       }
     } catch {
       // keep default
     }
     throw new ApiError(message, res.status, code);
   }
-  return res.json() as Promise<T>;
+
+  const text = await res.text();
+  if (!text.trim()) {
+    throw new ApiError(
+      `Empty response from server (${res.status}). Make sure the backend API is running and VITE_API_BASE_URL is configured.`,
+      res.status
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(
+      `Unexpected non-JSON response from server (${res.status}). Check that VITE_API_BASE_URL points to the FastAPI backend.`,
+      res.status
+    );
+  }
 }
 
 export const api = {
